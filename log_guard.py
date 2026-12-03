@@ -26,7 +26,19 @@ def write_log_file(filepath, lines):
 
 
 EMAIL_PATTERN = r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
-PHONE_PATTERN = r"(?:\(\d{3}\)\s?|\d{3}[-.]?)\d{3}[-.]?\d{4}"
+# Indian mobile numbers: 10 digits starting with 6, 7, 8 or 9, optionally
+# split 5 + 5 by a space or dash, optionally starting with +91, 91 or 0.
+# Examples: 9876543210, 98765 43210, +91 98765 43210, 919876543210,
+# 09876543210. The (?<!\d) and (?!\d) guards stop it from matching part
+# of a longer number.
+INDIAN_MOBILE_PATTERN = (
+    r"(?<!\d)(?:\+91[ -]?|91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}(?!\d)"
+)
+# US-style numbers, e.g. 555-123-4567, (415) 555-0192, 5551234567.
+US_PHONE_PATTERN = r"(?:\(\d{3}\)\s?|\d{3}[-.]?)\d{3}[-.]?\d{4}"
+# The Indian pattern is tried first so that a number like
+# "+91 98765 43210" is masked as one whole number.
+PHONE_PATTERN = f"(?:{INDIAN_MOBILE_PATTERN})|(?:{US_PHONE_PATTERN})"
 API_KEY_PATTERN = (
     r"\bsk_(?:live|test)_[A-Za-z0-9]{10,}\b"
     r"|\bpk_(?:live|test)_[A-Za-z0-9]{10,}\b"
@@ -128,17 +140,38 @@ def build_patterns(custom_patterns_filepath=None):
     return patterns
 
 
+# Patterns that are checked before all the others. Credit cards go first:
+# a 16-digit card number written without spaces also looks like a phone
+# number, and if the phone check ran first it would mask only part of the
+# card and leave the last 6 digits visible.
+MASKING_PRIORITY = ["credit_card"]
+
+
+def _masking_order(patterns):
+    """
+    Returns the pattern labels in the order they should be checked:
+    the MASKING_PRIORITY labels first, then everything else in its
+    normal order (built-in patterns, then custom ones).
+    """
+    first = [label for label in MASKING_PRIORITY if label in patterns]
+    rest = [label for label in patterns if label not in first]
+    return first + rest
+
+
 def mask_line(line, patterns):
     """
     Takes a single log line and a dict of label -> regex string.
     Returns a tuple of: (masked_line, counts_dict)
+
+    The checks run in _masking_order(), but counts_dict keeps the same
+    order as `patterns`, so summary reports look the same as before.
     """
     counts = {}
-    for label, pattern in patterns.items():
+    for label in _masking_order(patterns):
         placeholder = f"[{label.upper()}_REDACTED]"
-        line, count = re.subn(pattern, placeholder, line)
+        line, count = re.subn(patterns[label], placeholder, line)
         counts[label] = count
-    return line, counts
+    return line, {label: counts[label] for label in patterns}
 
 
 def mask_log(lines, patterns):

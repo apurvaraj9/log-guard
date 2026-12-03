@@ -19,7 +19,7 @@ When you're debugging with a teammate, posting to a forum, or filing a support t
 
 ## Features
 
-- 🔍 **Detects and masks:** emails, phone numbers, API keys (Stripe/AWS/GitHub formats + a generic long-token fallback), IP addresses, and credit card numbers (Visa/Mastercard/Amex/Discover)
+- 🔍 **Detects and masks:** emails, phone numbers (US-style and Indian mobile numbers), API keys (Stripe/AWS/GitHub formats + a generic long-token fallback), IP addresses, and credit card numbers (Visa/Mastercard/Amex/Discover)
 - 📗 **Excel spreadsheet support** — scans every cell of every sheet in `.xlsx` files (hidden sheets included) and writes a masked copy you can open in Excel
 - 📁 **Scans whole directories**, recursively by default — point it at a `logs/` folder and it finds everything inside, spreadsheets included
 - 🧩 **Custom patterns** via a simple JSON file — add your own detection rules with no code changes (they apply to spreadsheets too)
@@ -27,7 +27,7 @@ When you're debugging with a teammate, posting to a forum, or filing a support t
 - 🚦 **CI / pre-commit mode** (`--check`) — scans without writing files and exits with status code `1` if secrets are found, so it can block a commit or fail a build. Ships with a ready-to-use `.pre-commit-hooks.yaml`
 - 📄 **Non-destructive** — writes a new `*.masked.log` / `*.masked.xlsx` file (or a path you choose with `-o`); your original is never touched, and a clean file with nothing to mask doesn't get a redundant copy
 - 📊 **Summary report** — see exactly how many of each type were found
-- 🧪 **Fully tested** — 65+ automated tests covering detection, masking, spreadsheets, directory scanning, config parsing, and a wide range of edge cases, run automatically on every push via GitHub Actions across Python 3.9–3.12
+- 🧪 **Fully tested** — 80+ automated tests covering detection, masking, spreadsheets, directory scanning, config parsing, and a wide range of edge cases, run automatically on every push via GitHub Actions across Python 3.9–3.12
 - 💻 **Handles edge cases** — empty files, huge log files (streamed line-by-line), unusual encodings, mixed line endings, corrupt or password-protected spreadsheets, and directories with zero matching files
 - 🚫 **Smart defaults for directories** — automatically skips `.git`, `node_modules`, `venv`, `.venv`, and `__pycache__` while recursing (use `--ext all` to scan every file if you really want to)
 - ⚡ **Zero network calls, ever**
@@ -113,7 +113,7 @@ Add `--quiet` for a condensed summary suited to CI logs. To use Log Guard as an 
 ```yaml
 repos:
   - repo: https://github.com/apurvaraj9/log-guard
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: log-guard
 ```
@@ -188,7 +188,7 @@ log-guard/
 ## Limitations
 
 - Detection is regex-based, so like any pattern-matching approach it can occasionally miss unusual formats (false negatives) or flag something that isn't actually sensitive (false positives) — especially the generic long-token API key fallback, which can flag any long run of random-looking characters.
-- Currently focused on common US-style phone number and card formats.
+- Phone detection covers US-style numbers and Indian mobile numbers (with or without `+91`, `91` or `0`, e.g. `+91 98765 43210`). Landline numbers and other countries' formats aren't detected yet.
 - **Supported file types:** plain-text files and `.xlsx` spreadsheets. Old `.xls` files are not supported (re-save them as `.xlsx`), and other binary formats such as PDF or Word documents are not read.
 - **Spreadsheet scanning covers cell values only.** Formulas are deliberately left untouched (masking text inside a formula could break it), and cell comments, headers/footers, sheet names, and text inside charts or images are not scanned.
 - **Masked spreadsheets may lose some extras.** The masked copy keeps every sheet, all cell values, and basic formatting, but charts, images, and some advanced Excel features may not survive — a limitation of the `openpyxl` library used to read and write them. Your original file is never changed.

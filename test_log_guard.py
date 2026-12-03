@@ -810,3 +810,95 @@ def test_main_xls_file_exits_with_error(tmp_path, monkeypatch, capsys):
 
     assert exc_info.value.code == 2
     assert "not supported" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# v0.3.0: credit cards checked before phones, and Indian mobile numbers
+# ---------------------------------------------------------------------------
+
+
+def test_mask_line_unspaced_credit_card_is_fully_masked():
+    """
+    Regression test: a 16-digit card with no spaces used to be partly
+    caught by the phone pattern, leaving the last 6 digits visible.
+    """
+    patterns = build_patterns()
+    line = "Card 4111111111111111 charged\n"
+    masked, counts = mask_line(line, patterns)
+    assert masked == "Card [CREDIT_CARD_REDACTED] charged\n"
+    assert counts["credit_card"] == 1
+    assert counts["phone"] == 0
+
+
+def test_mask_line_unspaced_amex_card_is_fully_masked():
+    patterns = build_patterns()
+    masked, counts = mask_line("Amex 378282246310005 used\n", patterns)
+    assert masked == "Amex [CREDIT_CARD_REDACTED] used\n"
+    assert counts["credit_card"] == 1
+    assert counts["phone"] == 0
+
+
+def test_mask_line_counts_keep_the_report_order():
+    """
+    Cards are now checked first, but the counts (and so the summary
+    report) must still be listed in the same order as before.
+    """
+    patterns = build_patterns()
+    masked, counts = mask_line("nothing here\n", patterns)
+    assert list(counts) == ["email", "phone", "api_key", "ip_address", "credit_card"]
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "9876543210",
+        "98765 43210",
+        "98765-43210",
+        "+91 98765 43210",
+        "+91-9876543210",
+        "+919876543210",
+        "91 98765 43210",
+        "919876543210",
+        "098765 43210",
+        "09876543210",
+    ],
+)
+def test_mask_line_indian_mobile_formats(number):
+    patterns = build_patterns()
+    masked, counts = mask_line(f"Call {number} now\n", patterns)
+    assert masked == "Call [PHONE_REDACTED] now\n"
+    assert counts["phone"] == 1
+
+
+def test_mask_line_indian_and_us_numbers_together():
+    patterns = build_patterns()
+    line = "Call +91 98765 43210 or 555-123-4567\n"
+    masked, counts = mask_line(line, patterns)
+    assert masked == "Call [PHONE_REDACTED] or [PHONE_REDACTED]\n"
+    assert counts["phone"] == 2
+
+
+def test_mask_workbook_indian_number_stored_as_number(tmp_path):
+    """
+    An Indian number saved in Excel as the number 919876543210 used to
+    leave its last 2 digits visible.
+    """
+    path = _make_xlsx(tmp_path / "data.xlsx", {"Sheet1": {"A1": 919876543210}})
+
+    workbook, counts, cell_count, sheet_count = mask_workbook(path, build_patterns())
+
+    assert counts["phone"] == 1
+    assert workbook["Sheet1"]["A1"].value == "[PHONE_REDACTED]"
+
+
+def test_process_file_unspaced_card_leaves_no_digits(tmp_path):
+    patterns = build_patterns()
+    log_file = tmp_path / "payments.log"
+    log_file.write_text("Card 4111111111111111 charged\n", encoding="utf-8")
+
+    result = process_file(str(log_file), patterns, check_mode=False)
+
+    assert result["counts"]["credit_card"] == 1
+    assert result["counts"]["phone"] == 0
+    output = (tmp_path / "payments.masked.log").read_text(encoding="utf-8")
+    assert output == "Card [CREDIT_CARD_REDACTED] charged\n"
